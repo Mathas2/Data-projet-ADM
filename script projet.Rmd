@@ -168,3 +168,132 @@ rownames(track) <- sample.names
 head(track)
 ```
 
+```{r}
+taxa <- assignTaxonomy(
+  seqtab.nochim,
+  "/home/rstudio/Projet ADM/Data-projet-ADM/silva_nr99_v138.1_train_set.fa.gz",
+  multithread = TRUE
+)
+```
+
+```{r}
+taxa.print <- taxa # Removing sequence rownames for display only
+rownames(taxa.print) <- NULL
+head(taxa.print)
+```
+
+
+Phyloseq: 
+coller ceci dans le terminal : sudo apt update && sudo apt install -y libglpk-dev
+
+```{r}
+install.packages("igraph", type = "source") 
+```
+
+```{r}
+BiocManager::install("phyloseq", update = FALSE, force = TRUE)
+```
+
+```{r}
+library(phyloseq); packageVersion("phyloseq")
+```
+```{r}
+library(Biostrings); packageVersion("Biostrings")
+```
+```{r}
+library(ggplot2); packageVersion("ggplot2")
+```
+```{r}
+samples.out <- rownames(seqtab.nochim)
+subject <- sapply(strsplit(samples.out, "D"), `[`, 1)
+gender <- substr(subject,1,1)
+subject <- substr(subject,2,999)
+day <- as.integer(sapply(strsplit(samples.out, "D"), `[`, 2))
+samdf <- data.frame(Subject=subject, Gender=gender, Day=day)
+samdf$When <- "Early"
+samdf$When[samdf$Day>100] <- "Late"
+rownames(samdf) <- samples.out
+```
+
+```{r}
+ps <- phyloseq(otu_table(seqtab.nochim, taxa_are_rows=FALSE),
+               sample_data(samdf),
+               tax_table(taxa))
+ps <- prune_samples(sample_names(ps) != "Mock", ps) # Remove mock sample
+```
+
+```{r}
+dna <- Biostrings::DNAStringSet(taxa_names(ps))
+names(dna) <- taxa_names(ps)
+ps <- merge_phyloseq(ps, dna)
+taxa_names(ps) <- paste0("ASV", seq(ntaxa(ps)))
+ps
+```
+Les sequences d'ADN de chaque ASV sont stockées et renommées, puis affichée en aperçu grâce à "ps". 
+
+```{r}
+sample_names(ps)
+sample_data(ps)
+```
+```{r}
+meta <- as.data.frame(metadata)
+rownames(meta) <- meta$Run
+
+all(sample_names(ps) %in% rownames(meta))   # doit afficher TRUE
+
+sample_data(ps) <- sample_data(meta[sample_names(ps), ])
+
+head(meta)
+```
+
+```{r}
+meta$Groupe <- sub("[0-9]+$", "", meta$Sample.Name)
+rownames(meta) <- meta$Run
+
+sample_data(ps) <- sample_data(meta[sample_names(ps), ])
+
+table(sample_data(ps)$Groupe)   
+```
+Les 3 chunks de code au dessus sont pour retrouver la variable "groupe" pour le chunk suivant avec le plot_richness, qui était vide parce que je mettais les mauvaises données dedans. 
+
+
+```{r}
+library(ggplot2)
+
+num <- as.integer(sub("B", "", sample_data(ps)$Sample.Name))
+
+couche <- (num - 1) %/% 3 + 1    
+
+sample_data(ps)$Couche <- factor(paste0("B", couche), levels = paste0("B", 1:9))
+sample_data(ps)$Horizon <- ifelse(couche <= 5, "Couche active", "Pergélisol")
+
+# Par profondeur
+plot_richness(ps, x = "Couche", measures = c("Shannon", "Simpson"), color = "Horizon") 
+```
+
+Calcul de l'alpha-diversité avec les indices de Shannon (diversité spécifique) et de Simpson dans les 27 échantillons avec les boxplot qui permettent de résumer la distribution de la diversité. 
+Contrairement à l'article où on a un indice de Shannon significativement plus élevé dans la couche active que dans le pergélisol, ici on a pas de différence visible entre la couche active et le pergélisol, que ce soit pour l'indice de Shannon ou de Simpson. On n'observe pas de diminution nette de la diversité avec la profondeur. 
+
+
+```{r}
+ps.prop <- transform_sample_counts(ps, function(otu) otu/sum(otu))
+ord.nmds.bray <- ordinate(ps.prop, method="NMDS", distance="bray")
+```
+
+Transforme les données en abondance relative. On fait une ordination basée sur les distances Bray-Curtis, qui correspondent à la dissimilarité de composition entre échantillons.
+
+```{r}
+plot_ordination(ps.prop, ord.nmds.bray, color = "Horizon", title="Bray NMDS")
+```
+voir nom du graphique etc
+
+```{r}
+top20 <- names(sort(taxa_sums(ps), decreasing=TRUE))[1:20]
+ps.top20 <- transform_sample_counts(ps, function(OTU) OTU/sum(OTU))
+ps.top20 <- prune_taxa(top20, ps.top20)
+plot_bar(ps.top20, x="Couche", fill="Family") + facet_wrap(~Horizon, scales="free_x")
+```
+
+
+
+
