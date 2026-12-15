@@ -183,7 +183,9 @@ head(taxa.print)
 ```
 
 
-Phyloseq: 
+
+Partie PHYLOSEQ:
+
 coller ceci dans le terminal : sudo apt update && sudo apt install -y libglpk-dev
 
 ```{r}
@@ -285,7 +287,7 @@ Transforme les données en abondance relative. On fait une ordination basée sur
 ```{r}
 plot_ordination(ps.prop, ord.nmds.bray, color = "Horizon", title="Bray NMDS")
 ```
-voir nom du graphique etc
+Le graphique d'ordination NMDS (Non-Metric Multidimensionnal scaling) basé sur les distances Bray-Curtis. Chaque point est un échantillon, plus 2 points sont proches plus leurs communautés bactériennes se ressemblent. On aurait tendance à penser que les communautés de la couche active et du pergélisol sont significativement différentes, et que les points correspondant à la couche active soient proches les uns des autres et soient plus éloignés de ceux du pergélisol. On voit bel et bien que les communautés de la couche active ont tendance à se clusteriser, mais certaines communautés du pergélisol sont très semblables à celles de la couche active. Les plus grandes dissimilarité entre communautés sont cependant des communautés du pergélisol.
 
 ```{r}
 top20 <- names(sort(taxa_sums(ps), decreasing=TRUE))[1:20]
@@ -293,6 +295,12 @@ ps.top20 <- transform_sample_counts(ps, function(OTU) OTU/sum(OTU))
 ps.top20 <- prune_taxa(top20, ps.top20)
 plot_bar(ps.top20, x="Couche", fill="Family") + facet_wrap(~Horizon, scales="free_x")
 ```
+
+En selectionnant les 20 ASV les plus abondantes, on se rend compte qu'elles appartiennent presque toutes à la famille des Micrococcaceae, pour le reste elles appartiennent à un taxon non assigné. Les auteurs font leurs analyses au niveau du phylum et du genre. De plus ils ne travaillent pas à partir des ASV, leurs données sont regroupées en OTU et par taxon. 
+Pour la suite des analyses j'essaierai de passer en OTU et de travailler au niveau du phylum, leurs données au niveau des genres est moins pertinente à cause du groupe "others" qui prend une part importante du graphe d'abondance relative. 
+
+
+
 
 
 
