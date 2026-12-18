@@ -37,11 +37,12 @@ BiocManager::install("ShortRead", version = "3.23")
     ##     class, cluster, foreign, KernSmooth, lattice, MASS, Matrix, mgcv, nlme,
     ##     nnet, spatial, survival
 
-    ## Old packages: 'arrow', 'BH', 'conflicted', 'curl', 'DBI', 'duckdb', 'ggplot2',
-    ##   'haven', 'jpeg', 'matrixStats', 'openssl', 'permute', 'processx', 'ragg',
-    ##   'RcppArmadillo', 'RcppEigen', 'RMariaDB', 'roxygen2', 'RPostgres', 'RSQLite',
-    ##   'S7', 'sass', 'selectr', 'shiny', 'systemfonts', 'textshaping', 'tinytex',
-    ##   'vctrs', 'vegan', 'xfun'
+    ## Old packages: 'arrow', 'BH', 'BiocParallel', 'conflicted', 'curl', 'DBI',
+    ##   'dbplyr', 'duckdb', 'ggplot2', 'haven', 'jpeg', 'matrixStats', 'openssl',
+    ##   'permute', 'processx', 'purrr', 'ragg', 'RcppArmadillo', 'RcppEigen',
+    ##   'RcppParallel', 'RMariaDB', 'roxygen2', 'RPostgres', 'rprojroot', 'RSQLite',
+    ##   'rvest', 'S7', 'sass', 'selectr', 'shiny', 'systemfonts', 'textshaping',
+    ##   'tinytex', 'vctrs', 'vegan', 'xfun'
 
 ``` r
 metadata <- read.csv("SraRunTable.csv", header = TRUE, sep=",")
@@ -72,6 +73,15 @@ plotQualityProfile(fnRs[1:2])
 ```
 
 ![](script-projet_files/figure-gfm/unnamed-chunk-8-1.png)<!-- -->
+
+On obtient les profils de qualité des séquences forward et reverse. très
+bonne qualité des séquences forward (R1) avec Q \> 30 jusqu’à 280
+cycles. Les sèquences reverses (R2) sont moins bonnes, Q \> 30 jusqu’à
+180 cycles puis une dégradation de la qulaité assez rapide. D’après ce
+que j’ai vu c’est normal et ça vient de l’épuisement des réactifs et du
+déphasage cumulé quand on séquence avec Illumina, puisqu’on séquence les
+reverses après les forward. Les données sont bonnes pour utiliser un
+amplicon V4, ce qui est fait dns l’article.
 
 ``` r
 filtFs <- file.path(path, "filtered", paste0(sample.names, "_F_filt.fastq.gz"))
@@ -309,6 +319,12 @@ plotErrors(errF, nominalQ=TRUE)
 
 ![](script-projet_files/figure-gfm/unnamed-chunk-15-1.png)<!-- -->
 
+Le graphe de taux d’erreur estimé de changement de base montre une
+décroissance régulière avec des courbes plutôt lisses et des bons
+ajustements de points. Le taux d’erreur observé reste au dessus de la
+ligne rouge même à Q élevé (A2C, A2G, A2T par exemple) ce qui signifie
+que le taux d’erreur réel est légèrement plus élevé que le Q annoncé.
+
 ``` r
 dadaFs <- dada(filtFs, err=errF, multithread=TRUE)
 ```
@@ -380,6 +396,9 @@ dadaFs[[1]]
     ## dada-class: object describing DADA2 denoising results
     ## 693 sequence variants were inferred from 14971 input unique sequences.
     ## Key parameters: OMEGA_A = 1e-40, OMEGA_C = 1e-40, BAND_SIZE = 16
+
+On applique l’algorithme d’interférence des core échantillons à la
+sequence de données qu’on a filtré et recoupé plus tot
 
 ``` r
 mergers <- mergePairs(dadaFs, filtFs, dadaRs, filtRs, verbose=TRUE)
@@ -459,6 +478,9 @@ head(mergers[[1]])
     ## 5       154      25      20     64         0      0      1   TRUE
     ## 6       149       7     254     58         0      0      1   TRUE
 
+on fusionne les sequences forward et reverse qu’on a débruité au niveau
+des sequences chevauchantes
+
 ``` r
 seqtab <- makeSequenceTable(mergers)
 dim(seqtab)
@@ -479,6 +501,12 @@ table(nchar(getSequences(seqtab)))
     ##  501  503  507 
     ##    5    7    9
 
+on construit une table d’amplicon sequence variant (ASV). la table est
+une matrice où les lignes correspondent aux échantillons et les colonnes
+correspondent aux variants de sequences. On a 27 échantillons avec 25976
+ASV en prenant en compte les chimères sur la région V3-V4 du 16S
+amplifié.
+
 ``` r
 seqtab.nochim <- removeBimeraDenovo(seqtab, method="consensus", multithread=TRUE, verbose=TRUE)
 ```
@@ -496,6 +524,14 @@ sum(seqtab.nochim)/sum(seqtab)
 ```
 
     ## [1] 0.7926567
+
+On enlève les chimères. les sequences chimériques sont idéentifiées si
+elles peuvent être reconstruites en combinant les segments gauches et
+droits de 2 sequences “parentales”, ces sequences ne peuvent pas exister
+dans la nature mais sont créées lors de la formation des ASV. On a
+finalement que 12 182 ASV, soit environ 53% des ASV de base qui étaient
+des chimères. Ratio de 0.79 qui indique que 21% des reads étaient des
+chimères qui ont été retirées.
 
 ``` r
 getN <- function(x) sum(getUniques(x))
@@ -540,8 +576,11 @@ head(taxa.print)
     ## [2,] "Micrococcaceae" NA                 
     ## [3,] "Micrococcaceae" "Pseudarthrobacter"
     ## [4,] "Micrococcaceae" NA                 
-    ## [5,] "Micrococcaceae" "Pseudarthrobacter"
-    ## [6,] "Micrococcaceae" "Pseudarthrobacter"
+    ## [5,] "Micrococcaceae" NA                 
+    ## [6,] "Micrococcaceae" NA
+
+Ici on met en évidendce la classification des organismes présents dans
+les échantillons jusqu’au genre si possible.
 
 Partie PHYLOSEQ:
 
@@ -866,45 +905,45 @@ ord.nmds.bray <- ordinate(ps.prop, method="NMDS", distance="bray")
 
     ## Run 0 stress 0 
     ## Run 1 stress 0 
-    ## ... Procrustes: rmse 0.1880991  max resid 0.5620297 
+    ## ... Procrustes: rmse 0.1909279  max resid 0.5799982 
     ## Run 2 stress 0 
-    ## ... Procrustes: rmse 0.1890909  max resid 0.5586213 
+    ## ... Procrustes: rmse 0.1868404  max resid 0.5979757 
     ## Run 3 stress 0 
-    ## ... Procrustes: rmse 0.1876549  max resid 0.5998039 
+    ## ... Procrustes: rmse 0.1859788  max resid 0.5619026 
     ## Run 4 stress 0 
-    ## ... Procrustes: rmse 0.1832489  max resid 0.5288815 
+    ## ... Procrustes: rmse 0.1851298  max resid 0.5420606 
     ## Run 5 stress 0 
-    ## ... Procrustes: rmse 0.1868585  max resid 0.5696018 
+    ## ... Procrustes: rmse 0.1861779  max resid 0.5390933 
     ## Run 6 stress 0 
-    ## ... Procrustes: rmse 0.1894054  max resid 0.5740143 
+    ## ... Procrustes: rmse 0.1869651  max resid 0.5873478 
     ## Run 7 stress 0 
-    ## ... Procrustes: rmse 0.1790625  max resid 0.5227329 
+    ## ... Procrustes: rmse 0.1799108  max resid 0.5571764 
     ## Run 8 stress 0 
-    ## ... Procrustes: rmse 0.1822184  max resid 0.5419917 
+    ## ... Procrustes: rmse 0.188996  max resid 0.5911612 
     ## Run 9 stress 0 
-    ## ... Procrustes: rmse 0.1838557  max resid 0.521686 
+    ## ... Procrustes: rmse 0.1900016  max resid 0.5641582 
     ## Run 10 stress 0 
-    ## ... Procrustes: rmse 0.1881779  max resid 0.5827393 
+    ## ... Procrustes: rmse 0.1801384  max resid 0.5108451 
     ## Run 11 stress 0 
-    ## ... Procrustes: rmse 0.183834  max resid 0.5343625 
+    ## ... Procrustes: rmse 0.1808209  max resid 0.5093177 
     ## Run 12 stress 0 
-    ## ... Procrustes: rmse 0.1840745  max resid 0.5501547 
+    ## ... Procrustes: rmse 0.1912732  max resid 0.5796689 
     ## Run 13 stress 0 
-    ## ... Procrustes: rmse 0.1904597  max resid 0.5858648 
+    ## ... Procrustes: rmse 0.1846811  max resid 0.5533651 
     ## Run 14 stress 0 
-    ## ... Procrustes: rmse 0.1909308  max resid 0.581923 
+    ## ... Procrustes: rmse 0.1896635  max resid 0.5839207 
     ## Run 15 stress 0 
-    ## ... Procrustes: rmse 0.1837197  max resid 0.5610702 
+    ## ... Procrustes: rmse 0.189269  max resid 0.591499 
     ## Run 16 stress 0 
-    ## ... Procrustes: rmse 0.1896872  max resid 0.5608142 
+    ## ... Procrustes: rmse 0.1900633  max resid 0.5654209 
     ## Run 17 stress 0 
-    ## ... Procrustes: rmse 0.1842925  max resid 0.5474472 
+    ## ... Procrustes: rmse 0.185333  max resid 0.5485405 
     ## Run 18 stress 0 
-    ## ... Procrustes: rmse 0.1907121  max resid 0.5628477 
+    ## ... Procrustes: rmse 0.1916156  max resid 0.5772776 
     ## Run 19 stress 0 
-    ## ... Procrustes: rmse 0.1887808  max resid 0.5696611 
+    ## ... Procrustes: rmse 0.1875322  max resid 0.5681927 
     ## Run 20 stress 0 
-    ## ... Procrustes: rmse 0.1895323  max resid 0.5628932 
+    ## ... Procrustes: rmse 0.1880706  max resid 0.5562924 
     ## *** Best solution was not repeated -- monoMDS stopping criteria:
     ##     20: stress < smin
 
