@@ -49,6 +49,8 @@ plotQualityProfile(fnFs[1:2])
 plotQualityProfile(fnRs[1:2])
 ```
 
+On obtient les profils de qualité des séquences forward et reverse. très bonne qualité des séquences forward (R1) avec Q > 30 jusqu'à 280 cycles. Les sèquences reverses (R2) sont moins bonnes, Q > 30 jusqu'à 180 cycles puis une dégradation de la qulaité assez rapide. D'après ce que j'ai vu c'est normal et ça vient de l'épuisement des réactifs et du déphasage cumulé quand on séquence avec Illumina, puisqu'on séquence les reverses après les forward. Les données sont bonnes pour utiliser un amplicon V4, ce qui est fait dns l'article.
+
 ```{r}
 filtFs <- file.path(path, "filtered", paste0(sample.names, "_F_filt.fastq.gz"))
 filtRs <- file.path(path, "filtered", paste0(sample.names, "_R_filt.fastq.gz"))
@@ -137,27 +139,37 @@ errR <- learnErrors(filtRs, multithread=TRUE)
 plotErrors(errF, nominalQ=TRUE)
 ```
 
+Le graphe de taux d'erreur estimé de changement de base montre une décroissance régulière avec des courbes plutôt lisses et des bons ajustements de points. Le taux d'erreur observé reste au dessus de la ligne rouge même à Q élevé (A2C, A2G, A2T par exemple) ce qui signifie que le taux d'erreur réel est légèrement plus élevé que le Q annoncé. 
+
 ```{r}
 dadaFs <- dada(filtFs, err=errF, multithread=TRUE)
 dadaRs <- dada(filtRs, err=errR, multithread=TRUE)
 dadaFs[[1]]
 ```
+On applique l'algorithme d'interférence des core échantillons à la sequence de données qu'on a filtré et recoupé plus tot
+
 ```{r}
 mergers <- mergePairs(dadaFs, filtFs, dadaRs, filtRs, verbose=TRUE)
 # Inspect the merger data.frame from the first sample
 head(mergers[[1]])
 ```
+on fusionne les sequences forward et reverse qu'on a débruité au niveau des sequences chevauchantes 
+
 ```{r}
 seqtab <- makeSequenceTable(mergers)
 dim(seqtab)
 # Inspect distribution of sequence lengths
 table(nchar(getSequences(seqtab)))
 ```
+on construit une table d'amplicon sequence variant (ASV). la table est une matrice où les lignes correspondent aux échantillons et les colonnes correspondent aux variants de sequences. On a 27 échantillons avec 25976 ASV en prenant en compte les chimères sur la région V3-V4 du 16S amplifié.
+
+
 ```{r}
 seqtab.nochim <- removeBimeraDenovo(seqtab, method="consensus", multithread=TRUE, verbose=TRUE)
 dim(seqtab.nochim)
 sum(seqtab.nochim)/sum(seqtab)
 ```
+On enlève les chimères. les sequences chimériques sont idéentifiées si elles peuvent être reconstruites en combinant les segments gauches et droits de 2 sequences "parentales", ces sequences ne peuvent pas exister dans la nature mais sont créées lors de la formation des ASV. On a finalement que 12 182 ASV, soit environ 53% des ASV de base qui étaient des chimères. Ratio de 0.79 qui indique que 21% des reads étaient des chimères qui ont été retirées.
 
 ```{r}
 getN <- function(x) sum(getUniques(x))
@@ -167,6 +179,8 @@ colnames(track) <- c("input", "filtered", "denoisedF", "denoisedR", "merged", "n
 rownames(track) <- sample.names
 head(track)
 ```
+
+
 
 ```{r}
 taxa <- assignTaxonomy(
@@ -181,7 +195,7 @@ taxa.print <- taxa # Removing sequence rownames for display only
 rownames(taxa.print) <- NULL
 head(taxa.print)
 ```
-
+Ici on met en évidendce la classification des organismes présents dans les échantillons jusqu'au genre si possible. 
 
 
 Partie PHYLOSEQ:
